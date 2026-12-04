@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: passoire
+  namespace: default            # VULN: namespace default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: passoire
+  template:
+    metadata:
+      labels:
+        app: passoire
+    spec:
+      hostNetwork: true         # VULN
+      hostPID: true             # VULN
+      hostIPC: true             # VULN
+      containers:
+        - name: web
+          image: passoire:latest  # VULN: tag latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+          env:
+            - name: DB_PASSWORD   # VULN: secret en clair
+              value: "P@ssw0rd!"
+          securityContext:
+            privileged: true                 # VULN
+            allowPrivilegeEscalation: true   # VULN
+            runAsUser: 0                     # VULN: root
+            readOnlyRootFilesystem: false    # VULN
+            capabilities:
+              add: ["SYS_ADMIN", "NET_ADMIN"]  # VULN
+          # VULN: pas de resources limits/requests, pas de probes
+          volumeMounts:
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+      volumes:
+        - name: docker-sock
+          hostPath:                          # VULN: montage du socket Docker
+            path: /var/run/docker.sock
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: passoire
+spec:
+  type: NodePort
+  selector:
+    app: passoire
+  ports:
+    - port: 5000
+      nodePort: 30500
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: passoire-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin                       # VULN: droits cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: default
